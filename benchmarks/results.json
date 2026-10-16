@@ -1,0 +1,9 @@
+{
+  "platform": "Windows-10-10.0.19045-SP0",
+  "iterations": 100,
+  "median_us": {
+    "typed_action_with_audit_us": 9035.05,
+    "raw_sql_update_us": 206.9
+  },
+  "scope": "in-memory database; raw SQL omits validation, revisions, replay and audit"
+}
