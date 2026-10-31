@@ -1,5 +1,7 @@
 # foundry-ontology-local
 
+[Portfolio: melgoldstein.com](https://melgoldstein.com/)
+
 Typed object graphs and deterministic agent actions using Pydantic and DuckDB.
 Validate a proposal against current state, commit it atomically, and retain a verifiable
 audit chain. MIT licensed; Python 3.11+.
@@ -7,7 +9,7 @@ audit chain. MIT licensed; Python 3.11+.
 ## Quickstart (30 Seconds)
 
 ```bash
-git clone https://github.com/cankaan120/foundry-ontology-local.git
+git clone https://github.com/melgoldstein/foundry-ontology-local.git
 cd foundry-ontology-local
 python -m pip install -e '.[dev]'
 ontology-local demo --database demo.duckdb

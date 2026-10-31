@@ -18,8 +18,8 @@ dev = ["pytest>=8,<10", "ruff>=0.11,<1", "build>=1,<2"]
 ontology-local = "foundry_ontology_local.cli:main"
 
 [project.urls]
-Repository = "https://github.com/cankaan120/foundry-ontology-local"
-Issues = "https://github.com/cankaan120/foundry-ontology-local/issues"
+Repository = "https://github.com/melgoldstein/foundry-ontology-local"
+Issues = "https://github.com/melgoldstein/foundry-ontology-local/issues"
 
 [tool.setuptools]
 packages = ["foundry_ontology_local"]
