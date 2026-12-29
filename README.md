@@ -1,130 +1,115 @@
 # foundry-ontology-local
 
-[Portfolio: melgoldstein.com](https://melgoldstein.com/)
+Runs an AI agent's change to a record once, on current data, and keeps a receipt.
 
-Typed object graphs and deterministic agent actions using Pydantic and DuckDB.
-Validate a proposal against current state, commit it atomically, and retain a verifiable
-audit chain. MIT licensed; Python 3.11+.
+**The problem: an agent retries and must not reserve stock twice.** An agent asks a tool to reserve three pieces. The answer gets lost, so the agent asks again. A tool that just runs the SQL reserves six. This Python package sits between the agent and the data and returns the first receipt instead.
 
-## Quickstart (30 Seconds)
+**Measured:** after a lost answer, the same request again left wrong data in 0 of 100 cases. With a plain SQL tool it was 100 of 100. **The limit:** if the agent makes up a new request ID for the same wish, 100 of 100 are wrong here too.
+
+It keeps your objects as JSON in its own database file (DuckDB). It does not guard tables that you already have.
+
+```console
+$ ontology-local
+in stock                             12 pieces
+reserve 3 pieces                     receipt 1, 9 left
+no answer came, same request again   receipt 1, 9 left
+reserve 3 more from the old number   refused: stale_revision
+the used ID, but for 4 pieces        refused: id_reused
+audit                                stock and log agree, receipts: 1
+```
+
+**What is not in here:** no AI model and no agent. The requests above are fixed text, and no real model has used this package yet. The stock is invented.
+
+**About the name:** Foundry is Palantir's data platform. Its "ontology" describes a business as objects, links and the actions that may change them. This project uses that idea on a small scale. It does not come from Palantir, does not connect to Foundry and does not copy its interfaces.
+
+## Stock and log after five faults
+
+A result is wrong if the stock or the log differs from what the agents were allowed to reserve. A script plays the agents.
+
+| What happens | Plain SQL tool | SQL in a transaction, with a stock check | This package |
+|---|---|---|---|
+| The answer gets lost, the agent sends the same request again | 100 of 100 wrong | 100 of 100 wrong | 0 of 100 wrong |
+| The program dies, once before each SQL statement and once before the answer | 2 of 3 wrong | 1 of 5 wrong | 0 of 8 wrong |
+| 12 in stock, two agents want 8 each and reserve in the same moment | 100 of 100 wrong | 0 of 100 wrong | 0 of 100 wrong |
+| 12 in stock, two agents want 8 each and decide from the same old number | 100 of 100 wrong | 0 of 100 wrong | 0 of 100 wrong |
+| The answer gets lost, and the agent makes up a new request ID | 100 of 100 wrong | 100 of 100 wrong | **100 of 100 wrong** |
+
+- A transaction and a stock check already cure the two cases with two agents. The request ID cures the repeats. You can build the same into your own SQL tables. This package is that work, for objects in its own file.
+- **The last row is the main limit:** the package knows a wish only by its request ID.
+- **Conditions:** 28 December 2026, Windows 11, Python 3.12.16, DuckDB 1.5.6. The crash ends the process. A power cut was not tested.
+- **Repeat it:** `python benchmarks/faults.py`. A test compares this table with the [stored result](benchmarks/faults.json).
+
+## Install and try it
+
+You need Python 3.11 or newer.
 
 ```bash
 git clone https://github.com/melgoldstein/foundry-ontology-local.git
 cd foundry-ontology-local
-python -m pip install -e '.[dev]'
+python -m pip install -e '.[dev,mcp]'
 ontology-local demo --database demo.duckdb
 ontology-local inspect --database demo.duckdb
 ontology-local audit --database demo.duckdb
 ```
 
-The demo reserves three sensor assemblies. Repeating it returns the original receipt
-without reserving more stock. See [the complete example](examples/supply_chain_triage.py).
+`inspect` and `audit` open the file read-only. They refuse a database that this package did not create.
 
-## Define an object and action
+## From a request to a receipt
 
-```python
-from pydantic import BaseModel, ConfigDict, Field
-from foundry_ontology_local import Ontology, ActionRegistry, ActionSpec, Dispatcher
+One database transaction covers all steps. If one fails, or somebody presses Ctrl+C, nothing is saved.
 
+1. **Known request ID?** The same request gets its old receipt back. Any other request with this ID is refused.
+2. **Allowed?** The action must be registered, its parameters must fit, and the object must still have the revision that the agent read.
+3. **Change.** Your function returns the new object. If JSON cannot hold it exactly, it is refused.
+4. **Save.** The object and the receipt are written together.
 
-class Part(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    sku: str
-    stock: int = Field(ge=0)
+Refused requests are kept in their own table. Each gets a fixed code: [all codes and what to do next](docs/LIMITS.md#refusal-codes).
 
+## Write an action of your own
 
-class Reserve(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    quantity: int = Field(gt=0, strict=True)
-
-
-def reserve(part: Part, request: Reserve) -> Part:
-    if request.quantity > part.stock:
-        raise ValueError("Insufficient stock")
-    return Part(sku=part.sku, stock=part.stock - request.quantity)
-
-
-with Ontology("inventory.duckdb") as ontology:
-    ontology.register("Part", Part, primary_key="sku")
-    ontology.put("Part", Part(sku="sensor", stock=10))
-    registry = ActionRegistry()
-    registry.register(ActionSpec("Reserve", "Part", Reserve, reserve))
-    dispatcher = Dispatcher(ontology, registry)
-    receipt = dispatcher.execute(
-        {
-            "request_id": "reservation-001",
-            "action": "Reserve",
-            "target_id": "sensor",
-            "expected_revision": 0,
-            "parameters": {"quantity": 2},
-        },
-        actor="authenticated-agent",
-    )
-    assert dispatcher.verify_audit() == 1
-```
-
-`put` inserts and rejects duplicates; subsequent updates use actions. This example
-assumes a fresh database. Register user-defined Pydantic models and read existing state
-with `get` before reseeding. Nonempty string primary keys identify objects.
-
-## Typed links
+An action is a function. It gets the object and the parameters and returns the new object:
 
 ```python
-from foundry_ontology_local import LinkType
-
-ontology.register_link(LinkType("substitute", "Part", "Part"))
-ontology.link("substitute", source="sensor", target="backup-sensor")
-alternatives = ontology.neighbors("substitute", source="sensor")
+def change_city(parcel: Parcel, request: ChangeCity) -> Parcel:
+    if parcel.shipped:
+        raise ValueError("The parcel has already left")
+    return parcel.model_copy(update={"city": request.city})
 ```
 
-Create both endpoint objects first. Endpoint types and existence are checked; duplicate
-links are idempotent. Object/link schema contracts persist and reject incompatible
-re-registration. Schema migration is explicit.
+[The whole program](examples/own_action.py) runs as it is. Take the actor from your login, not from the agent. An action must only compute. An email that it sends cannot be rolled back.
 
-## Agent action boundary
+## Give the actions to an agent over MCP
 
-`Proposal` accepts only request ID, registered action, target ID, expected revision and
-parameters. Extra fields are rejected. Parameters are validated against the action's
-Pydantic model. The application supplies actor identity separately from the agent JSON.
-Handlers return replacement state and should perform no external I/O.
+MCP is the protocol that many AI programs use to call tools. This command offers the demo stock to one client:
 
-One transaction covers the state read, precondition, revision update and audit append.
-Stale revisions fail. An identical replay returns its original receipt; reusing an ID
-with changed arguments or actor fails. Failed actions leave state and audit unchanged.
-A reentrant lock serializes callers sharing one `Ontology` instance.
+```bash
+ontology-local serve --database demo.duckdb --actor alice
+```
 
-## Audit integrity
+For your own actions, call `serve(dispatcher, actor="alice")` from `foundry_ontology_local.mcp_server`.
 
-Receipts record actor, action, parameters, before/after state, revision and UTC time.
-Each hash covers the previous hash, request fingerprint and canonical receipt.
-The dispatcher exposes no audit-edit operation. Verification detects modifications to
-recorded events, fingerprints, sequence numbers and chain links.
+- Each registered action becomes a tool with the fields of your Pydantic model. The tool `read_object` returns an object and its revision.
+- **The actor belongs to the session.** It is set when the server starts, and [no tool has a field for it](tests/test_mcp.py).
+- The actor is a name, not a login. The client can read every object. No real AI program has been tried. [More on these limits](docs/LIMITS.md#over-mcp).
 
-The interface is append-only and the chain is tamper-evident. Physical immutability is
-outside this local framework: a database administrator can rewrite a chain or remove
-its tail. Anchor the final hash externally for independent evidence and restrict file access.
-Direct SQL access remains available for development and testing.
+## What the audit notices and what it cannot know
 
-## Benchmark comparison
+Each receipt holds the actor, the action, the state before and after, and a hash over the previous receipt. `audit` checks this chain and compares it with the live objects. It notices an edited, added or removed receipt, a deleted log, and an object that was changed or deleted with SQL. It runs only when you start it. An action does not check the old receipts first.
 
-Windows x64, in-memory DuckDB, median across 100 operations:
+It cannot notice a changed starting value, link or refused request, or a complete forgery by somebody who can write to the file. [Why, and what helps](docs/LIMITS.md#what-the-audit-cannot-know).
 
-| Operation | Median, us | Validation | Replay/revision | Audit chain |
-| --- | ---: | --- | --- | --- |
-| Typed transactional action | 9,035.05 | Yes | Yes | Yes |
-| Raw SQL decrement | 206.90 | No | No | No |
+## Other limits
 
-This measures the overhead of the framework's guarantees. The raw baseline omits
-those guarantees and is not equivalent. Run `python benchmarks/bench_actions.py`;
-[raw results](benchmarks/results.json) record the scope, platform and iteration count.
+There is no migration for changed models. While one process writes, no other can open the file. Refused requests are stored with all their values. A checked action took 16.84 ms, a bare SQL update 1.28 ms. [All other limits](docs/LIMITS.md#other-limits).
 
-## Compatibility and development
+## Do the tests notice a missing guard?
 
-This models ontology concepts locally, with no proprietary runtime dependency. It does
-not reproduce Foundry APIs, permissions or distributed indexing. Deploying to Foundry
-requires an adapter and enrollment-specific definitions. DuckDB use assumes one writing
-process, not a distributed graph server.
+`python tests/break_guards.py` removes 54 guards, one at a time. Each time at least one test must fail. CI runs this script and the tests on every push.
 
-Tests cover rollback, replay, concurrent callers, restarts, links, untrusted proposals,
-CLI use and audit tampering. CI tests Python 3.11/3.12 and the installed CLI outside the
-checkout. See [CONTRIBUTING.md](CONTRIBUTING.md).
+## Who wrote this, and when
+
+AI coding tools wrote the code, the tests and this page. The repository holds no record of a line-by-line check by a person.
+
+This repository was created on GitHub on 29 October 2026. Five commits carry earlier dates, from 3 to 28 October 2026.
+
+MIT licence. [How to contribute](CONTRIBUTING.md) · [Portfolio](https://melgoldstein.com/)

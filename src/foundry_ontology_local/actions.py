@@ -12,6 +12,7 @@ class ActionSpec:
     object_type: str
     parameters: type[BaseModel]
     transition: Callable[[BaseModel, BaseModel], BaseModel]
+    description: str = ""
 
 
 class ActionRegistry:

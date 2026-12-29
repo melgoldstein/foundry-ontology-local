@@ -3,9 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from pydantic import ValidationError
 
-from src.aip_dispatcher import Proposal
-from src.demo import InventoryItem, setup
-from src.ontology import LinkType, Ontology
+from foundry_ontology_local.aip_dispatcher import Proposal
+from foundry_ontology_local.demo import InventoryItem, setup
+from foundry_ontology_local.ontology import LinkType, Ontology
+from foundry_ontology_local.refusals import ProposalRefused
 
 
 @pytest.fixture
@@ -42,6 +43,18 @@ def test_replay_and_revision(ontology):
     assert dispatcher.verify_audit() == 1
 
 
+def test_a_repeat_gets_its_own_receipt_after_others_have_acted(ontology):
+    """The answer got lost, and other requests were saved before the agent asks again."""
+    dispatcher = seed(ontology)
+    ontology.put("InventoryItem", InventoryItem(sku="B", available=12, reserved=0))
+    first = dispatcher.execute(proposal(), "agent")
+    dispatcher.execute(proposal("other-item") | {"target_id": "B"}, "agent")
+    dispatcher.execute(proposal("same-item", quantity=2, revision=1), "agent")
+    assert dispatcher.execute(proposal(), "agent") == first
+    assert ontology.get("InventoryItem", "A")[0].available == 7
+    assert dispatcher.verify_audit() == 3
+
+
 def test_precondition_rollback(ontology):
     dispatcher = seed(ontology)
     with pytest.raises(ValueError):
@@ -57,6 +70,21 @@ def test_links_and_missing_endpoint(ontology):
     assert ontology.neighbors("substitute", "A")[0].sku == "B"
     with pytest.raises(KeyError):
         ontology.link("substitute", "A", "missing")
+
+
+def test_neighbors_follow_only_the_named_link(ontology):
+    seed(ontology)
+    ontology.put("InventoryItem", InventoryItem(sku="B", available=5, reserved=0))
+    ontology.register_link(LinkType("part_of", "InventoryItem", "InventoryItem"))
+    ontology.link("part_of", "A", "B")
+    assert ontology.neighbors("substitute", "A") == []
+    assert ontology.neighbors("part_of", "A")[0].sku == "B"
+
+
+def test_an_action_name_cannot_be_taken_twice(ontology):
+    actions = seed(ontology).actions
+    with pytest.raises(ValueError, match="already registered"):
+        actions.register(actions.specifications["ReserveStock"])
 
 
 def test_concurrent_replay(ontology):
@@ -92,7 +120,7 @@ def test_untrusted_fields_and_unknown_action(ontology):
         Proposal.model_validate(dict(proposal(), actor="admin"))
     with pytest.raises(ValueError):
         dispatcher.execute(dict(proposal(), action="DeleteAll"), "agent")
-    with pytest.raises(ValidationError):
+    with pytest.raises(ProposalRefused, match="quantity"):
         dispatcher.execute(proposal(quantity=-1), "agent")
     assert dispatcher.verify_audit() == 0
 

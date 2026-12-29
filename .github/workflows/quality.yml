@@ -13,11 +13,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python -m pip install '.[dev]'
+      - run: python -m pip install '.[dev,mcp]'
       - run: python -m ruff check .
       - run: python -m ruff format --check .
       - run: python -m pytest -q
       - run: python -m build
-      - name: Installed CLI outside source tree
+      - name: Installed command outside the source tree
         working-directory: ${{ runner.temp }}
-        run: ontology-local
+        run: |
+          ontology-local demo --database demo.duckdb
+          ontology-local inspect --database demo.duckdb
+          ontology-local audit --database demo.duckdb
+  without-mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[dev]'
+      - run: python -m pytest -q
+  broken-guards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[dev,mcp]'
+      - run: python tests/break_guards.py
