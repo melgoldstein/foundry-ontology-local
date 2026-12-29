@@ -1,18 +1,19 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "foundry-ontology-local"
-version = "0.1.0"
-description = "foundry ontology local developer toolkit"
+version = "0.2.0"
+description = "Runs an AI agent's change to a record once, on current data, and keeps a receipt."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = ["duckdb>=1.2,<2", "pydantic>=2.10,<3"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "ruff>=0.11,<1", "build>=1,<2"]
+mcp = ["mcp>=2,<3"]
+dev = ["pytest>=8.3,<10", "ruff>=0.11,<1", "build>=1,<2"]
 
 [project.scripts]
 ontology-local = "foundry_ontology_local.cli:main"
@@ -21,12 +22,12 @@ ontology-local = "foundry_ontology_local.cli:main"
 Repository = "https://github.com/melgoldstein/foundry-ontology-local"
 Issues = "https://github.com/melgoldstein/foundry-ontology-local/issues"
 
-[tool.setuptools]
-packages = ["foundry_ontology_local"]
-package-dir = {"foundry_ontology_local"="src"}
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["benchmarks"]
 
 [tool.ruff]
 line-length = 100

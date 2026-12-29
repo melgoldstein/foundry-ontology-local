@@ -1,0 +1,82 @@
+{
+  "measured_on": "2026-12-28",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.16",
+  "duckdb": "1.5.6",
+  "pydantic": "2.14.4",
+  "results": {
+    "lost answer": {
+      "plain SQL": {
+        "wrong": 100,
+        "cases": 100
+      },
+      "transaction": {
+        "wrong": 100,
+        "cases": 100
+      },
+      "this library": {
+        "wrong": 0,
+        "cases": 100
+      }
+    },
+    "new ID": {
+      "plain SQL": {
+        "wrong": 100,
+        "cases": 100
+      },
+      "transaction": {
+        "wrong": 100,
+        "cases": 100
+      },
+      "this library": {
+        "wrong": 100,
+        "cases": 100
+      }
+    },
+    "crash": {
+      "plain SQL": {
+        "wrong": 2,
+        "cases": 3
+      },
+      "transaction": {
+        "wrong": 1,
+        "cases": 5
+      },
+      "this library": {
+        "wrong": 0,
+        "cases": 8
+      }
+    },
+    "same moment": {
+      "plain SQL": {
+        "wrong": 100,
+        "cases": 100,
+        "collisions": 1
+      },
+      "transaction": {
+        "wrong": 0,
+        "cases": 100,
+        "collisions": 55
+      },
+      "this library": {
+        "wrong": 0,
+        "cases": 100,
+        "collisions": 122
+      }
+    },
+    "old number": {
+      "plain SQL": {
+        "wrong": 100,
+        "cases": 100
+      },
+      "transaction": {
+        "wrong": 0,
+        "cases": 100
+      },
+      "this library": {
+        "wrong": 0,
+        "cases": 100
+      }
+    }
+  }
+}
